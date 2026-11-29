@@ -6,12 +6,17 @@ Run from the repo root with the package venv, which provides rumps:
 
 No engine, no network, no menu bar: everything here feeds hand-built
 payloads shaped like cswap's --json output (schemaVersion 1, 0.25.0,
-0.26.0 and 0.29.0 fields) into the formatting and contract functions.
+0.26.0, 0.29.0 and 1.2.0 fields) into the formatting and contract
+functions. Cswap120Fixture runs the app's own engine calls against
+FakeCswap120, a stand-in for _run that prints what cswap 1.2.0 prints.
 """
+import copy
+import json
 import os
 import stat
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -596,6 +601,301 @@ class CollectSnapshot(unittest.TestCase):
         finally:
             (sd.cswap_list, sd.cswap_auto_dryrun, sd.active_org,
              sd.live_claude_sessions, sd.AUTO_NARRATE) = saved
+
+
+# cswap 1.2.0 fake (2026-11-28). Shapes as the 1.2.0 source prints them
+# (claude_swap json_output.py, autoswitch.py, switcher.py and cli.py, read
+# in the installed engine): `--version` prints "cswap 1.2.0"; `list --json`
+# and `switch N --json` print json.dumps(payload, indent=2), and a failure
+# prints the error envelope and exits 1; `auto --once --dry-run --json`
+# prints one compact JSON event per line and exits 0 on a would-switch, 2
+# on no action. New for this app in 1.2.0: the optional row field "plan",
+# and a window may carry "pct": null (it keeps its reset strings; the
+# poll's windowsPct leaves it out). Placeholder identities only. Clocks
+# and countdowns read as the engine prints them at 2026-11-28 07:01 UTC
+# on a Mac at UTC+4.
+PLAN_1_2_0 = {"label": "Team", "tier": "team", "expired": False,
+              "fetchedAt": "2026-11-28T04:00:00Z"}
+
+
+def _row_1_2_0(number, active, usage):
+    """One list --json row in 1.2.0 field order, with live usage."""
+    return {"number": number, "email": "slot%d@example.com" % number,
+            "organizationName": "Example Org",
+            "organizationUuid": "00000000-0000-4000-8000-00000000000%d" % number,
+            "isOrganization": True, "active": active, "usageStatus": "ok",
+            "usage": usage, "plan": dict(PLAN_1_2_0),
+            "usageFetchedAt": "2026-11-28T07:00:48Z", "usageAgeSeconds": 12.0}
+
+
+LIST_1_2_0 = {"schemaVersion": 1, "activeAccountNumber": 2, "accounts": [
+    _row_1_2_0(1, False, {
+        "fiveHour": {"pct": 80.0, "resetsAt": "2026-11-28T09:00:00+00:00",
+                     "countdown": "1h 59m", "clock": "13:00"},
+        "sevenDay": {"pct": 31.0, "resetsAt": "2026-12-02T08:00:00+00:00",
+                     "countdown": "4d 0h", "clock": "Dec 2 12:00",
+                     "expectedPct": 42.3, "aheadOfPace": False,
+                     "willLastToReset": True}}),
+    _row_1_2_0(2, True, {
+        "fiveHour": {"pct": None, "resetsAt": "2026-11-28T09:56:00+00:00",
+                     "countdown": "2h 55m", "clock": "13:56"},
+        "sevenDay": {"pct": 23.0, "resetsAt": "2026-12-03T05:00:00+00:00",
+                     "countdown": "4d 21h", "clock": "Dec 3 09:00",
+                     "expectedPct": 29.8, "aheadOfPace": False,
+                     "willLastToReset": True}})]}
+
+SLOT1_REF = {"number": 1, "email": "slot1@example.com"}
+SLOT2_REF = {"number": 2, "email": "slot2@example.com"}
+EVENT_HEAD = {"schemaVersion": 1, "ts": "2026-11-28T07:01:00Z"}
+
+# (exit code, events): the default tick, nothing to do.
+AUTO_QUIET_1_2_0 = (2, [
+    dict(EVENT_HEAD, event="poll", active=SLOT2_REF,
+         headroomPct={"1": 20.0, "2": 77.0}, threshold=90.0,
+         windowsPct={"1": {"5h": 80.0, "7d": 31.0}, "2": {"7d": 23.0}}),
+    dict(EVENT_HEAD, event="no-switch", reason="below-threshold",
+         detail="7d 23% < 90%")])
+
+
+def _poll_slot2_over_the_line():
+    """The poll of a tick where slot 2's 7d window is over the line."""
+    return dict(EVENT_HEAD, event="poll", active=dict(SLOT2_REF),
+                headroomPct={"1": 69.0, "2": 8.0}, threshold=90.0,
+                windowsPct={"1": {"5h": 12.0, "7d": 31.0}, "2": {"7d": 92.0}})
+
+
+# A dry-run would-switch.
+AUTO_WOULD_SWITCH_1_2_0 = (0, [
+    _poll_slot2_over_the_line(),
+    dict(EVENT_HEAD, event="switch", trigger="proactive",
+         warnings=[], dryRun=True, **{"from": SLOT2_REF, "to": SLOT1_REF})])
+
+# A blocked tick: freshening slot 1 finds it not viable. 1.2.0 ends it with
+# a no-switch event and exit 3; there is no "blocked" event kind.
+AUTO_BLOCKED_1_2_0 = (3, [
+    _poll_slot2_over_the_line(),
+    dict(EVENT_HEAD, event="no-switch", reason="no-viable-target", detail="")])
+
+ERROR_1_2_0 = {"schemaVersion": 1,
+               "error": {"type": "ClaudeSwitchError", "message": "example failure"}}
+
+
+def switch_payload_1_2_0(to_number, switched=True,
+                         from_number=LIST_1_2_0["activeAccountNumber"]):
+    """switch N --json: from is the slot that was active and differs from
+    to when it switched; a no-op says from == to and reason
+    "already-active"."""
+    to = {"number": to_number, "email": "slot%d@example.com" % to_number}
+    if switched:
+        frm = {"number": from_number, "email": "slot%d@example.com" % from_number}
+        reason, message = "switched", "Switched to Account-%d (%s)"
+    else:
+        frm = dict(to)
+        reason, message = "already-active", "Already on Account-%d (%s)"
+    return {"schemaVersion": 1, "switched": switched, "from": frm, "to": to,
+            "strategy": "direct", "reason": reason,
+            "message": message % (to_number, to["email"]), "warnings": []}
+
+
+class FakeCswap120(object):
+    """Stands in for switchdeck._run and answers the four commands the app
+    sends, as cswap 1.2.0 prints them. Any other command, or a binary other
+    than CSWAP_BIN, fails the test: nothing here starts the real engine."""
+
+    def __init__(self):
+        self.calls = []
+        self.list_payload = LIST_1_2_0
+        self.auto = AUTO_QUIET_1_2_0
+        self.switch = None  # (exit code, payload); None is a clean switch
+
+    def __setattr__(self, name, value):
+        # Every payload handed in is copied, so a test that edits one in
+        # place cannot change the shared constants or another test.
+        object.__setattr__(self, name, copy.deepcopy(value))
+
+    def __call__(self, cmd, timeout=30):
+        self.calls.append(list(cmd))
+        if not cmd or cmd[0] != sd.CSWAP_BIN:
+            raise AssertionError("not the engine binary: %r" % (cmd,))
+        args = list(cmd[1:])
+        if args == ["--version"]:
+            return 0, "cswap 1.2.0\n", ""
+        if args == ["list", "--json"]:
+            return 0, json.dumps(self.list_payload, indent=2) + "\n", ""
+        if args == ["auto", "--once", "--dry-run", "--json"]:
+            rc, events = self.auto
+            return rc, "".join(json.dumps(e) + "\n" for e in events), ""
+        if len(args) == 3 and args[0] == "switch" and args[2] == "--json":
+            rc, payload = self.switch or (0, switch_payload_1_2_0(int(args[1])))
+            return rc, json.dumps(payload, indent=2) + "\n", ""
+        raise AssertionError("not a command this app sends: %r" % (cmd,))
+
+
+class Cswap120Fixture(unittest.TestCase):
+    """cswap 1.2.0 through the app's own engine calls (2026-11-28, upgrade
+    prep). FakeCswap120 replaces _run, so cswap_list, engine_version,
+    cswap_auto_dryrun and the switch click parse what 1.2.0 prints; the real
+    engine is never started. The pin stays 0.29.0 until the live menu round
+    trip. Local settings, the active org, sessions, the click log and
+    banners are stubbed, so nothing on this Mac is read or written."""
+
+    class _Item:
+        def __init__(self, title, callback=None):
+            self.title, self.callback = title, callback
+
+    def setUp(self):
+        stubs = {
+            # never the real engine, even if _run were not replaced
+            "CSWAP_BIN": "/nonexistent/cswap-1.2.0-fake",
+            # local_settings.py may set these; pin the repo defaults
+            "SLOT_LABELS": {1: "primary", 2: "secondary"},
+            "SHORT_LABELS": {1: "1", 2: "2"},
+            "TITLE_USAGE": True, "AUTO_NARRATE": True,
+            "BADGE_CMD": None, "CODEX_USAGE_CMD": None,
+            "_ENGINE_VERSION": None,  # so --version is asked of the fake
+            "active_org": lambda: ("Example Org", "00000000"),
+            "live_claude_sessions": lambda: [],
+            "desktop_status": lambda: [],
+            "last_project": lambda: None,
+            "log_click": mock.Mock(),
+            "_notify": mock.Mock(),
+            "_run": FakeCswap120(),
+        }
+        for name, value in stubs.items():
+            patcher = mock.patch.object(sd, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.fake, self.notify, self.log_click = sd._run, sd._notify, sd.log_click
+
+    def test_list_parses_with_plan_ignored_and_a_null_window_without_figure(self):
+        data = sd.cswap_list()
+        self.assertEqual(self.fake.calls, [[sd.CSWAP_BIN, "list", "--json"]])
+        # the payload really carries the two 1.2.0 additions
+        self.assertEqual(data["accounts"][0]["plan"]["label"], "Team")
+        self.assertIsNone(data["accounts"][1]["usage"]["fiveHour"]["pct"])
+        rows = [sd.usage_line(acc) for acc in data["accounts"]]
+        self.assertEqual(rows, ["5h 80% (resets 13:00) - 7d 31% - on pace",
+                                "7d 23% (resets Dec 3 09:00) - on pace"])
+        # the null 5h window shows no figure and lends no reset clock (13:56)
+        self.assertNotIn("5h", rows[1])
+        self.assertNotIn("13:56", rows[1])
+        self.assertEqual(sd.title_text(data), u"⇄ 2 23%")
+        # "plan" changes nothing: the same rows and title without it
+        bare = copy.deepcopy(data)
+        for acc in bare["accounts"]:
+            del acc["plan"]
+        self.assertEqual([sd.usage_line(acc) for acc in bare["accounts"]], rows)
+        self.assertEqual(sd.title_text(bare), sd.title_text(data))
+        # no window with a figure at all: "usage n/a" and a bare title, never
+        # a made-up 0% or 100%
+        for acc in data["accounts"]:
+            for win in acc["usage"].values():
+                win["pct"] = None
+        self.assertEqual([sd.usage_line(acc) for acc in data["accounts"]],
+                         ["usage n/a", "usage n/a"])
+        self.assertEqual(sd.title_text(data), u"⇄ 2")
+
+    def test_engine_row_reads_1_2_0_unvalidated_while_the_pin_is_0_29_0(self):
+        # Tripwire: the pin moves only after the live menu round trip, and
+        # this test moves with it.
+        self.assertEqual(sd.VALIDATED_ENGINE, "0.29.0")
+        snap = sd.collect_snapshot()
+        self.assertEqual(self.fake.calls, [
+            [sd.CSWAP_BIN, "list", "--json"],
+            [sd.CSWAP_BIN, "--version"],
+            [sd.CSWAP_BIN, "auto", "--once", "--dry-run", "--json"]])
+        warn = "engine 1.2.0 unvalidated (validated: 0.29.0)"
+        self.assertEqual(snap["warn"], warn)
+        rc, events = snap["auto"]
+        auto_row = sd.narration_outcome(rc, events, None).menu_row
+        self.assertIsNone(auto_row)
+        added = []
+        app = types.SimpleNamespace(
+            menu=types.SimpleNamespace(clear=added.clear, add=added.append),
+            title=None, codex_line="", refresh=None, refresh_all=None,
+            _quit=None, _open_codex=None, _make_open_desktop=None,
+            _active_row_click=object(),
+            _make_switch=lambda n, label: "switch %s" % n)
+        with mock.patch.object(sd.rumps, "MenuItem", self._Item):
+            sd.SwitchDeck._render(app, snap["data"], snap["warn"], auto_row,
+                                  snap["org"], {"live": 0, "busy": 0})
+        self.assertEqual([it.title for it in added[:3]], [
+            u"     primary  -  5h 80% (resets 13:00) - 7d 31% - on pace",
+            u"✓ secondary  -  7d 23% (resets Dec 3 09:00) - on pace",
+            warn])
+        self.assertIsNone(added[2].callback)
+        self.assertEqual(app.title, u"⇄ 2 23%")
+
+    def test_switch_click_accepts_the_1_2_0_switch_payload(self):
+        app = types.SimpleNamespace(refresh=mock.Mock())
+        sd.SwitchDeck._make_switch(app, 1, "primary")(None)
+        self.assertEqual(self.fake.calls, [[sd.CSWAP_BIN, "switch", "1", "--json"]])
+        self.notify.assert_called_once_with(
+            sd.APP_NAME, "Switched to primary", "Active org: Example Org (00000000...)")
+        self.log_click.assert_called_once_with(
+            "menubar switch-to 1 (primary) live_cli=0 busy=0 project=-")
+        app.refresh.assert_called_once_with(None)
+
+    def test_switch_click_never_reports_a_1_2_0_no_op_or_error_as_a_switch(self):
+        # "switched": false with exit 0 means the slot was already active
+        # (a menu up to 300 s stale). Today that shows "Switch failed"; the
+        # wording is not pinned here (decision log 2026-11-28), only that no
+        # switch is claimed or logged. The error envelope is a failure.
+        cases = (("already-active, exit 0",
+                  (0, switch_payload_1_2_0(1, switched=False)), None),
+                 ("error envelope, exit 1", (1, ERROR_1_2_0), "Switch failed"))
+        for name, answer, title in cases:
+            with self.subTest(case=name):
+                self.notify.reset_mock()
+                self.log_click.reset_mock()
+                self.fake.switch = answer
+                app = types.SimpleNamespace(refresh=mock.Mock())
+                sd.SwitchDeck._make_switch(app, 1, "primary")(None)
+                shown = [c[0][1] for c in self.notify.call_args_list]
+                self.assertFalse([s for s in shown if s.startswith("Switched to")], shown)
+                if title:
+                    self.assertEqual(shown, [title])
+                self.log_click.assert_not_called()
+                app.refresh.assert_called_once_with(None)
+
+    def test_auto_dry_run_1_2_0_events_narrate(self):
+        rc, events = sd.cswap_auto_dryrun()
+        self.assertEqual((rc, [e["event"] for e in events]), (2, ["poll", "no-switch"]))
+        quiet = sd.narration_outcome(rc, events, None)
+        self.assertEqual((quiet.log_line, quiet.notify_message, quiet.key, quiet.menu_row),
+                         (None, None, None, None))
+        self.fake.auto = AUTO_WOULD_SWITCH_1_2_0
+        rc, events = sd.cswap_auto_dryrun()
+        self.assertEqual((rc, [e["event"] for e in events]), (0, ["poll", "switch"]))
+        out = sd.narration_outcome(rc, events, None)
+        self.assertEqual(out.key, (2, 1, "7d"))
+        self.assertEqual(out.log_line, "auto-dryrun would-switch 2->1 7d at 92%")
+        self.assertEqual(out.notify_message,
+                         "Would switch slot 2 to slot 1, 7d at 92%. No switch performed.")
+        self.assertIsNone(out.menu_row)
+        # the blocked tick parses and narrating it does not raise; what it
+        # should show is the next test, so only that sits under its mark
+        self.fake.auto = AUTO_BLOCKED_1_2_0
+        rc, events = sd.cswap_auto_dryrun()
+        self.assertEqual((rc, [e.get("reason") for e in events]),
+                         (3, [None, "no-viable-target"]))
+        self.assertIsInstance(sd.narration_outcome(rc, events, None), sd.NarrationOutcome)
+        self.assertEqual(self.fake.calls,
+                         [[sd.CSWAP_BIN, "auto", "--once", "--dry-run", "--json"]] * 3)
+
+    @unittest.expectedFailure
+    def test_auto_dry_run_1_2_0_blocked_tick_shows_the_blocked_row(self):
+        # Known gap, the same in 0.29.0 (decision log 2026-11-28): a blocked
+        # tick ends with a no-switch event and exit 3, and narration_outcome
+        # returns on no-switch before it checks exit 3, so no row and no log
+        # line. The call path runs unmarked in the test above, so only these
+        # two assertions are expected to fail. The round that fixes it removes
+        # the expectedFailure mark.
+        self.fake.auto = AUTO_BLOCKED_1_2_0
+        out = sd.narration_outcome(*sd.cswap_auto_dryrun(), None)
+        # from the engine's own event, not the event-less exit-3 path
+        self.assertIn("blocked rc=3 no-viable-target", out.log_line or "")
+        self.assertTrue((out.menu_row or "").startswith("auto dry-run blocked"))
 
 
 if __name__ == "__main__":
