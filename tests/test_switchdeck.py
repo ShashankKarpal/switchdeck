@@ -56,11 +56,14 @@ class EngineContract(unittest.TestCase):
         with mock.patch.object(sd, "_run", return_value=(1, "", "no engine")):
             self.assertIsNone(sd.engine_warning(None))
 
-    def test_0_29_0_payload_is_validated_and_renders_as_before(self):
-        # Revalidated 2026-11-01. 0.27 to 0.29 add optional row fields
-        # (loginExpiresAt, threshold, usageError, usageRetryAt); schemaVersion
-        # stays 1 and the row reads exactly as the base shape does.
-        sd._ENGINE_VERSION = "0.29.0"
+    def test_1_2_0_payload_is_validated_and_renders_as_before(self):
+        # The pin tripwire: this literal moves with VALIDATED_ENGINE, after
+        # the round trip (0.29.0 on 2026-11-01, 1.2.0 in the decision log).
+        # 0.27 to 0.29 add optional row fields (loginExpiresAt, threshold,
+        # usageError, usageRetryAt), 1.2.0 adds plan and null-pct windows
+        # (Cswap120Fixture); schemaVersion stays 1 and the row reads
+        # exactly as the base shape does.
+        sd._ENGINE_VERSION = "1.2.0"
         payload = {"schemaVersion": 1, "activeAccountNumber": 1, "accounts": []}
         self.assertIsNone(sd.engine_warning(payload))
         base = {"usage": {"fiveHour": {"pct": 44.0}}, "usageAgeSeconds": 12}
@@ -735,8 +738,8 @@ class Cswap120Fixture(unittest.TestCase):
     """cswap 1.2.0 through the app's own engine calls (2026-11-28, upgrade
     prep). FakeCswap120 replaces _run, so cswap_list, engine_version,
     cswap_auto_dryrun and the switch click parse what 1.2.0 prints; the real
-    engine is never started. The pin stays 0.29.0 until the live menu round
-    trip. Local settings, the active org, sessions, the click log and
+    engine is never started. The pin moved to 1.2.0 after the live menu
+    round trip. Local settings, the active org, sessions, the click log and
     banners are stubbed, so nothing on this Mac is read or written."""
 
     class _Item:
@@ -795,17 +798,15 @@ class Cswap120Fixture(unittest.TestCase):
                          ["usage n/a", "usage n/a"])
         self.assertEqual(sd.title_text(data), u"⇄ 2")
 
-    def test_engine_row_reads_1_2_0_unvalidated_while_the_pin_is_0_29_0(self):
-        # Tripwire: the pin moves only after the live menu round trip, and
-        # this test moves with it.
-        self.assertEqual(sd.VALIDATED_ENGINE, "0.29.0")
+    def test_engine_row_is_gone_once_the_pin_is_1_2_0(self):
+        # Tripwire: moved with the pin, after the live menu round trip.
+        self.assertEqual(sd.VALIDATED_ENGINE, "1.2.0")
         snap = sd.collect_snapshot()
         self.assertEqual(self.fake.calls, [
             [sd.CSWAP_BIN, "list", "--json"],
             [sd.CSWAP_BIN, "--version"],
             [sd.CSWAP_BIN, "auto", "--once", "--dry-run", "--json"]])
-        warn = "engine 1.2.0 unvalidated (validated: 0.29.0)"
-        self.assertEqual(snap["warn"], warn)
+        self.assertIsNone(snap["warn"])
         rc, events = snap["auto"]
         auto_row = sd.narration_outcome(rc, events, None).menu_row
         self.assertIsNone(auto_row)
@@ -819,11 +820,12 @@ class Cswap120Fixture(unittest.TestCase):
         with mock.patch.object(sd.rumps, "MenuItem", self._Item):
             sd.SwitchDeck._render(app, snap["data"], snap["warn"], auto_row,
                                   snap["org"], {"live": 0, "busy": 0})
-        self.assertEqual([it.title for it in added[:3]], [
+        self.assertEqual([it.title for it in added[:2]], [
             u"     primary  -  5h 80% (resets 13:00) - 7d 31% - on pace",
-            u"✓ secondary  -  7d 23% (resets Dec 3 09:00) - on pace",
-            warn])
-        self.assertIsNone(added[2].callback)
+            u"✓ secondary  -  7d 23% (resets Dec 3 09:00) - on pace"])
+        self.assertIs(added[2], sd.rumps.separator)
+        self.assertFalse([it for it in added
+                          if "unvalidated" in (getattr(it, "title", None) or "")])
         self.assertEqual(app.title, u"⇄ 2 23%")
 
     def test_switch_click_accepts_the_1_2_0_switch_payload(self):

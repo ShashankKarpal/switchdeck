@@ -129,7 +129,11 @@ BADGE_SCHEMA_VERSION = 1
 # optional row fields (loginExpiresAt, threshold, usageError, usageRetryAt)
 # and an optional weeklyThreshold on the poll event; none is read here
 # (driving_window's limit with weeklyThreshold is in the decision log).
-VALIDATED_ENGINE = "0.29.0"
+# 1.2.0 revalidated by a round trip through the menu (decision log entry
+# for the 1.2.0 pin): schemaVersion still 1; 1.2.0 adds the optional row
+# field plan (not read here) and windows with "pct": null, skipped like a
+# missing window (_usable_pct).
+VALIDATED_ENGINE = "1.2.0"
 VALIDATED_SCHEMA_VERSION = 1
 # A served usage number older than this gets an age marker on the row, so
 # a stalled engine poll is visible instead of looking current.
