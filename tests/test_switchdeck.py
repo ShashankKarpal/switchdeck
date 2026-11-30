@@ -60,14 +60,17 @@ class EngineContract(unittest.TestCase):
         # The pin tripwire: this literal moves with VALIDATED_ENGINE, after
         # the round trip (0.29.0 on 2026-11-01, 1.2.0 in the decision log).
         # 0.27 to 0.29 add optional row fields (loginExpiresAt, threshold,
-        # usageError, usageRetryAt), 1.2.0 adds plan and null-pct windows
-        # (Cswap120Fixture); schemaVersion stays 1 and the row reads
-        # exactly as the base shape does.
+        # usageError, usageRetryAt) and 1.2.0 the row field plan, all in the
+        # rich rows below; schemaVersion stays 1 and the row reads exactly
+        # as the base shape does. 1.2.0's null-pct windows are covered in
+        # Cswap120Fixture; usage.rejected is not read yet (decision log
+        # 2026-11-30).
         sd._ENGINE_VERSION = "1.2.0"
         payload = {"schemaVersion": 1, "activeAccountNumber": 1, "accounts": []}
         self.assertIsNone(sd.engine_warning(payload))
         base = {"usage": {"fiveHour": {"pct": 44.0}}, "usageAgeSeconds": 12}
-        rich = dict(base, loginExpiresAt="2027-01-01T00:00:00Z", threshold=85)
+        rich = dict(base, loginExpiresAt="2027-01-01T00:00:00Z", threshold=85,
+                    plan=copy.deepcopy(LIST_1_2_0["accounts"][0]["plan"]))
         self.assertEqual(sd.usage_line(rich), sd.usage_line(base))
         stale = {"usage": None, "usageStatus": "unavailable",
                  "lastGoodUsage": {"fiveHour": {"pct": 44.0}},
