@@ -687,7 +687,10 @@ def switch_payload_1_2_0(to_number, switched=True,
                          from_number=LIST_1_2_0["activeAccountNumber"]):
     """switch N --json: from is the slot that was active and differs from
     to when it switched; a no-op says from == to and reason
-    "already-active"."""
+    "already-active". from_number defaults to the fixture's active slot, so
+    a switched payload to that slot must name another from_number."""
+    if switched and from_number == to_number:
+        raise ValueError("a switched payload needs from_number != to_number")
     to = {"number": to_number, "email": "slot%d@example.com" % to_number}
     if switched:
         frm = {"number": from_number, "email": "slot%d@example.com" % from_number}
@@ -707,6 +710,7 @@ class FakeCswap120(object):
 
     def __init__(self):
         self.calls = []
+        self.version = "1.2.0"  # what --version prints after "cswap "
         self.list_payload = LIST_1_2_0
         self.auto = AUTO_QUIET_1_2_0
         self.switch = None  # (exit code, payload); None is a clean switch
@@ -722,7 +726,7 @@ class FakeCswap120(object):
             raise AssertionError("not the engine binary: %r" % (cmd,))
         args = list(cmd[1:])
         if args == ["--version"]:
-            return 0, "cswap 1.2.0\n", ""
+            return 0, "cswap %s\n" % self.version, ""
         if args == ["list", "--json"]:
             return 0, json.dumps(self.list_payload, indent=2) + "\n", ""
         if args == ["auto", "--once", "--dry-run", "--json"]:
@@ -827,6 +831,34 @@ class Cswap120Fixture(unittest.TestCase):
         self.assertFalse([it for it in added
                           if "unvalidated" in (getattr(it, "title", None) or "")])
         self.assertEqual(app.title, u"⇄ 2 23%")
+
+    def test_engine_row_shows_through_render_for_an_unpinned_engine(self):
+        # The tripwire end to end (review 2026-11-30): an engine version the
+        # pin does not name reaches the menu as one row after the slot rows,
+        # before the separator, that does nothing when clicked.
+        self.fake.version = "9.9.9"
+        snap = sd.collect_snapshot()
+        warn = "engine 9.9.9 unvalidated (validated: %s)" % sd.VALIDATED_ENGINE
+        self.assertEqual(snap["warn"], warn)
+        rc, events = snap["auto"]
+        auto_row = sd.narration_outcome(rc, events, None).menu_row
+        self.assertIsNone(auto_row)
+        added = []
+        app = types.SimpleNamespace(
+            menu=types.SimpleNamespace(clear=added.clear, add=added.append),
+            title=None, codex_line="", refresh=None, refresh_all=None,
+            _quit=None, _open_codex=None, _make_open_desktop=None,
+            _active_row_click=object(),
+            _make_switch=lambda n, label: "switch %s" % n)
+        with mock.patch.object(sd.rumps, "MenuItem", self._Item):
+            sd.SwitchDeck._render(app, snap["data"], snap["warn"], auto_row,
+                                  snap["org"], {"live": 0, "busy": 0})
+        self.assertEqual([it.title for it in added[:3]], [
+            u"     primary  -  5h 80% (resets 13:00) - 7d 31% - on pace",
+            u"✓ secondary  -  7d 23% (resets Dec 3 09:00) - on pace",
+            warn])
+        self.assertIsNone(added[2].callback)
+        self.assertIs(added[3], sd.rumps.separator)
 
     def test_switch_click_accepts_the_1_2_0_switch_payload(self):
         app = types.SimpleNamespace(refresh=mock.Mock())
