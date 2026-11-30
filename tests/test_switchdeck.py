@@ -673,8 +673,11 @@ AUTO_WOULD_SWITCH_1_2_0 = (0, [
     dict(EVENT_HEAD, event="switch", trigger="proactive",
          warnings=[], dryRun=True, **{"from": SLOT2_REF, "to": SLOT1_REF})])
 
-# A blocked tick: freshening slot 1 finds it not viable. 1.2.0 ends it with
-# a no-switch event and exit 3; there is no "blocked" event kind.
+# A blocked tick: every candidate was skipped, so none is viable (a dry run
+# stops at the decision and never freshens a target, autoswitch.py 1606 in
+# 1.2.0). 1.2.0 ends it with a no-switch event and exit 3; there is no
+# "blocked" event kind. The commoner dry-run reasons (no-comparison,
+# no-candidates) end the same way.
 AUTO_BLOCKED_1_2_0 = (3, [
     _poll_slot2_over_the_line(),
     dict(EVENT_HEAD, event="no-switch", reason="no-viable-target", detail="")])
@@ -733,9 +736,17 @@ class FakeCswap120(object):
             rc, events = self.auto
             return rc, "".join(json.dumps(e) + "\n" for e in events), ""
         if len(args) == 3 and args[0] == "switch" and args[2] == "--json":
-            rc, payload = self.switch or (0, switch_payload_1_2_0(int(args[1])))
+            rc, payload = self.switch or (0, self._default_switch(int(args[1])))
             return rc, json.dumps(payload, indent=2) + "\n", ""
         raise AssertionError("not a command this app sends: %r" % (cmd,))
+
+    def _default_switch(self, to_number):
+        # As 1.2.0 answers: from is the slot this fake's list calls active;
+        # a click on that slot itself is the already-active no-op.
+        active = self.list_payload["activeAccountNumber"]
+        if to_number == active:
+            return switch_payload_1_2_0(to_number, switched=False)
+        return switch_payload_1_2_0(to_number, from_number=active)
 
 
 class Cswap120Fixture(unittest.TestCase):
