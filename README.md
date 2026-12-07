@@ -140,12 +140,21 @@ scripts/desktop_slots.py        build, status, remove the Desktop app slot launc
 scripts/selftest_notify.py      notification delivery self-test
 tests/                          unit tests (run: ~/.switchdeck-venv/bin/python -m unittest discover -s tests)
 local_settings.example.py       label, badge and path placeholders
-docs/                           the 2026-08-17 red-team audit that set the current plan
+docs/                           the 2026-08-17 red-team audit that set the current plan, and the screenshots
 com.shashank.switchdeck.plist   LaunchAgent template for run at login
 design/                         brand assets, tokens, BRAND.md
 ROADMAP.md                      behavior gates per version (historical)
 CLAUDE.md                       decision log, deliberately public
 ```
+
+## Screenshots
+
+Every image is marked SAMPLE VIEW; the account labels, usage figures and project name are made up.
+
+| Menu | Menu bar title | After a switch |
+| --- | --- | --- |
+| ![The SwitchDeck menu](docs/screenshots/01-menu-open.png) | ![The menu bar title](docs/screenshots/02-menubar-title.png) | ![The switch notification](docs/screenshots/03-notification-resume-card.png) |
+| Each account row with its usage windows, reset time and pace; the active org and the live session line below. | The active slot and its tightest window. | The switch notification: when the switch reaches a running session, and the last project. |
 
 ## Design principle
 
