@@ -44,7 +44,12 @@ fail() { printf 'FAILED: %s\n' "$1" >&2; exit 1; }
 command -v uv >/dev/null 2>&1 || fail "uv not found. Install it first: brew install uv"
 
 step "Interpreter (uv-managed CPython; never a Homebrew one)"
-PY="$(uv python find 3.14 2>/dev/null || true)"
+UVHELP="$(uv python find --help 2>/dev/null || true)"
+case "$UVHELP" in
+  *--managed-python*) ;;
+  *) fail "this uv does not know 'uv python find --managed-python': upgrade uv (brew upgrade uv)" ;;
+esac
+PY="$(uv python find 3.14 --managed-python 2>/dev/null || true)"
 [ -n "$PY" ] || fail "no uv-managed Python 3.14 found. Run: uv python install 3.14"
 UVPY="$(cd "$(dirname "$PY")/.." && pwd)"
 echo "interpreter: $PY"

@@ -15,7 +15,7 @@
   <img alt="Status" src="https://img.shields.io/badge/status-v2.0-2D647F?style=flat-square">
   <img alt="Local only" src="https://img.shields.io/badge/local-only-2D647F?style=flat-square">
   <img alt="Stack" src="https://img.shields.io/badge/built%20with-Python-1A1917?style=flat-square">
-  <img alt="Tests" src="https://img.shields.io/badge/tests-83%20unittest-1A1917?style=flat-square">
+  <img alt="Tests" src="https://img.shields.io/badge/tests-86%20unittest-1A1917?style=flat-square">
   <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/license-MIT-1A1917?style=flat-square"></a>
 </p>
 
@@ -69,7 +69,7 @@
 - **LaunchAgent for run at login,** from a real ad-hoc signed app bundle, so notification banners actually present.
 - **Local click log** (mode 0600), so behaviour gates are measured against real usage.
 - **Gitignored labels and commands.** Account names, the badge command and the Codex launcher live in `local_settings.py`; committed code ships generic names and names no tool.
-- **Unit tests** for formatting, contract and parsing functions, the engine calls and the switch click against a fake cswap 1.2.0, the active slot row of the menu, the Desktop slot helpers and the bundle builder (`tests/`, 83 cases). One of them is a marked expected failure that records a known gap: the blocked dry-run row does not show yet.
+- **Unit tests** for formatting, contract and parsing functions, the engine calls and the switch click against a fake cswap 1.2.0, the active slot row of the menu, the Desktop slot helpers, the bundle builder and the installer's Python lookup (`tests/`, 86 cases). One of them is a marked expected failure that records a known gap: the blocked dry-run row does not show yet.
 
 ## Stack
 
@@ -81,7 +81,7 @@
 
 ## Install
 
-Requires: macOS, `uv`, and a uv-managed Python 3.14 (`uv python install 3.14`); the installer stops if uv finds no Python 3.14. For the optional Desktop app slots, the Xcode command line tools.
+Requires: macOS, `uv`, and a uv-managed Python 3.14 (`uv python install 3.14`); the installer stops if uv finds no uv-managed Python 3.14. For the optional Desktop app slots, the Xcode command line tools.
 
 ```bash
 git clone https://github.com/ShashankKarpal/switchdeck.git
@@ -170,7 +170,7 @@ Every version must prove one human behavior changed, not that a feature shipped.
 | v1.5 | Menu bar switcher and Codex usage row | Shipped |
 | v1.7 to v1.9.1 | Engine contract, dry-run narration, real notifications from a signed bundle, resume card | Shipped |
 | v2.0 | Worker-thread refresh, reset time and pace per window, busy or idle sessions, title headroom, Desktop app slots, pending badge, unit tests | Shipped |
-| v2.0.x | On main since v2.0, untagged: shared bundle builder (2026-09-14); engine revalidated on claude-swap 0.29.0 (2026-11-01) and 1.2.0 (2026-11-30); NaN, Infinity and bool usage values skipped; the active account row reads in normal text; agent log in ~/Library/Logs; 83 tests | Shipped to main, no release |
+| v2.0.x | On main since v2.0, untagged: shared bundle builder (2026-09-14); engine revalidated on claude-swap 0.29.0 (2026-11-01) and 1.2.0 (2026-11-30); NaN, Infinity and bool usage values skipped; the active account row reads in normal text; agent log in ~/Library/Logs; the installer asks uv for a uv-managed Python 3.14; 86 tests | Shipped to main, no release |
 | v2.1 | Small fix round: a slot the engine marks as refusing requests reads as refused, not as a safe target; the blocked dry-run row shows; engine error messages reach the row and the banner; the app notices an engine upgrade without a restart; revalidate on the next claude-swap release | Parked |
 | v3.0 | Swift MenuBarExtra rewrite (the long horizon; Python is interim by decision) | Parked |
 
