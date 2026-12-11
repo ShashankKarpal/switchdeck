@@ -26,7 +26,7 @@ def _bundle(root, name, info):
 
 class Naming(unittest.TestCase):
     def test_shim_name_is_one_component_and_never_claude(self):
-        self.assertEqual(ds.shim_name("kk2"), "Claude kk2.app")
+        self.assertEqual(ds.shim_name("2"), "Claude 2.app")
         for bad in ("", "Claude", "claude", "a/b", "  "):
             with self.assertRaises(ValueError):
                 ds.shim_name(bad)
@@ -40,7 +40,7 @@ class Naming(unittest.TestCase):
 
 class InfoPlist(unittest.TestCase):
     def test_marker_profile_and_identity(self):
-        info = ds.shim_info(1, "kk1")
+        info = ds.shim_info(1, "1")
         self.assertEqual(info[ds.MARKER_KEY], 1)
         self.assertEqual(info[ds.PROFILE_KEY], ds.profile_dir(1))
         self.assertEqual(info["CFBundleIdentifier"], ds.BUNDLE_ID_PREFIX + ".slot1")
@@ -57,30 +57,30 @@ class Marker(unittest.TestCase):
         shutil.rmtree(self.root, ignore_errors=True)
 
     def test_only_marked_bundles_are_ours(self):
-        ours = _bundle(self.root, "Claude kk2.app", ds.shim_info(2, "kk2"))
-        _bundle(self.root, "Claude kk1.app", {"CFBundleIdentifier": "x"})  # name lies
+        ours = _bundle(self.root, "Claude 2.app", ds.shim_info(2, "2"))
+        _bundle(self.root, "Claude 1.app", {"CFBundleIdentifier": "x"})  # name lies
         _bundle(self.root, "Other.app", {ds.MARKER_KEY: True})  # bool is not a slot
         os.makedirs(os.path.join(self.root, "Broken.app"))  # no plist at all
         self.assertEqual(ds.read_marker(ours), 2)
-        self.assertIsNone(ds.read_marker(os.path.join(self.root, "Claude kk1.app")))
+        self.assertIsNone(ds.read_marker(os.path.join(self.root, "Claude 1.app")))
         self.assertIsNone(ds.read_marker(os.path.join(self.root, "Other.app")))
         self.assertIsNone(ds.read_marker(os.path.join(self.root, "Broken.app")))
         found = ds.find_shims(self.root)
         self.assertEqual([(s, os.path.basename(p)) for s, p, _ in found],
-                         [(2, "Claude kk2.app")])
+                         [(2, "Claude 2.app")])
         self.assertEqual(found[0][2], ds.profile_dir(2))
 
     def test_remove_touches_only_marked_bundles(self):
-        _bundle(self.root, "Claude kk2.app", ds.shim_info(2, "kk2"))
-        keep = _bundle(self.root, "Claude kk1.app", {"CFBundleIdentifier": "x"})
+        _bundle(self.root, "Claude 2.app", ds.shim_info(2, "2"))
+        keep = _bundle(self.root, "Claude 1.app", {"CFBundleIdentifier": "x"})
         removed = ds.remove_shims(self.root)
-        self.assertEqual([os.path.basename(p) for p in removed], ["Claude kk2.app"])
+        self.assertEqual([os.path.basename(p) for p in removed], ["Claude 2.app"])
         self.assertTrue(os.path.isdir(keep))
 
     def test_build_refuses_to_replace_an_unmarked_bundle(self):
-        _bundle(self.root, "Claude kk1.app", {"CFBundleIdentifier": "x"})
+        _bundle(self.root, "Claude 1.app", {"CFBundleIdentifier": "x"})
         with self.assertRaises(RuntimeError):
-            ds.build_shim(1, "kk1", apps_dir=self.root, claude_app=self.root)
+            ds.build_shim(1, "1", apps_dir=self.root, claude_app=self.root)
 
 
 class RunningDetection(unittest.TestCase):
@@ -111,15 +111,15 @@ class StatusAndRows(unittest.TestCase):
     def test_status_and_row_titles(self):
         root = tempfile.mkdtemp()
         try:
-            _bundle(root, "Claude kk1.app", ds.shim_info(1, "kk1"))
-            _bundle(root, "Claude kk2.app", ds.shim_info(2, "kk2"))
+            _bundle(root, "Claude 1.app", ds.shim_info(1, "1"))
+            _bundle(root, "Claude 2.app", ds.shim_info(2, "2"))
             running = {ds.profile_dir(2)}
             st = ds.status(root, lambda pat: ["77 /Applications/Claude.app/Contents/MacOS/"
                                               "Claude --user-data-dir=" + ds.profile_dir(2)]
                            if any(p in pat.replace("\\", "") for p in running) else [])
             self.assertEqual([(e["slot"], e["running"]) for e in st], [(1, False), (2, True)])
-            self.assertEqual(ds.desktop_row_title(st[0], "kk1"), "Open Desktop: kk1")
-            self.assertEqual(ds.desktop_row_title(st[1], "kk2"), "Open Desktop: kk2 (running)")
+            self.assertEqual(ds.desktop_row_title(st[0], "1"), "Open Desktop: 1")
+            self.assertEqual(ds.desktop_row_title(st[1], "2"), "Open Desktop: 2 (running)")
         finally:
             shutil.rmtree(root, ignore_errors=True)
 

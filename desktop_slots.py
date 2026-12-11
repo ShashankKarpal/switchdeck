@@ -202,7 +202,7 @@ def status(apps_dir=APPS_DIR, pgrep_lines=_pgrep_lines):
 
 
 def desktop_row_title(entry, label):
-    """Menu row text for one shim: 'Open Desktop: kk2 (running)'."""
+    """Menu row text for one shim: 'Open Desktop: 2 (running)'."""
     return "Open Desktop: %s%s" % (label, " (running)" if entry.get("running") else "")
 
 

@@ -23,7 +23,7 @@
 
 - **Switches Claude Code accounts from the menu bar in one click.** Two accounts on the same email hold separate, identity-keyed slots; the credential swap is delegated to the [claude-swap](https://github.com/realiti4/claude-swap) engine, never reimplemented.
 - **Shows every quota window per account, inline.** 5 hour, 7 day and any per-model weekly window the engine reports (a Fable window, for example), the reset time of the tightest window, and a one-word pace verdict: on pace, ahead of pace, will cap early.
-- **Keeps headroom in the menu bar title.** `⇄ 2 45%` is the active slot's short label and its tightest window, readable without opening the menu.
+- **Keeps the tightest window in the menu bar title.** `⇄ 2 45%` is the active slot's short label and the percent used of its tightest window, readable without opening the menu. A stale reading shows no number.
 - **Knows when a switch is safe.** Counts running Claude Code CLI sessions and says whether any is busy right now, because a switch reaches a running session only after its ~30 second credential cache expires and never mid-reply.
 - **Opens a separate Claude Desktop per account.** Optional launcher apps put two desktop Claudes side by side, each on its own profile, without touching the app itself.
 - **Narrates what auto-switch would do, without doing it.** Dry-run only; the engine owns thresholds and the decision to ever turn it on is yours, at the engine.
@@ -44,12 +44,12 @@
 - **Every window the engine reports,** in a fixed order: 5h, 7d, per-model weekly windows under their own name, spend limit when present. Rows never reorder between refreshes.
 - **Reset time and pace, from the engine.** The tightest window shows the engine's reset clock inline ("Fable 45% (resets Sep 7 17:30)") and a pace chip summarizes the engine's weekly verdicts. Nothing is recomputed here.
 - **Honest freshness.** A staleness marker when the engine serves a cached last-good value, and an age marker when the served number is more than five minutes old, so a stalled poll cannot pass for a current reading.
-- **Engine contract.** The validated engine version and JSON schema are pinned; drift shows one warning row instead of failing silently.
+- **Engine contract.** Validated against claude-swap 1.2.0, JSON schemaVersion 1 (VALIDATED_ENGINE in `switchdeck.py`). Any other engine version shows one row, `engine <version> unvalidated (validated: 1.2.0)`, instead of failing silently. The app reads the engine version once at start, so restart it after an engine upgrade.
 - **Never blocks the menu.** Engine calls run on a background worker; the menu is rendered from the last finished snapshot, so an offline engine cannot freeze the menu bar.
 
 ### Desktop app slots (optional)
 
-- **One Claude Desktop per account, side by side.** `scripts/desktop_slots.py build` installs a small launcher app per slot into `~/Applications` (for example `Claude kk1.app` and `Claude kk2.app`). Each opens Claude Desktop on its own profile folder (`~/Library/Application Support/Claude Slot N`), so you sign into the second account there once and both run at the same time. If that profile is already open, the launcher brings it to the front instead of starting a second copy.
+- **One Claude Desktop per account, side by side.** `scripts/desktop_slots.py build` installs a small launcher app per slot into `~/Applications` (with the default labels, `Claude 1.app` and `Claude 2.app`). Each opens Claude Desktop on its own profile folder (`~/Library/Application Support/Claude Slot N`), so you sign into the second account there once and both run at the same time. If that profile is already open, the launcher brings it to the front instead of starting a second copy.
 - **Safe by construction.** Launchers are identified by a marker key inside their Info.plist, never by name. The installer refuses to replace any app it did not create and never deletes a profile folder. Launching always goes through `open -n`, which is the one path verified to leave the main Claude profile alone.
 - **In the menu.** One "Open Desktop: <label>" row per installed launcher, with "(running)" when that profile is open.
 - **Independent of the CLI login.** Claude Code keeps one machine login; the desktop profiles keep their own. Chat history is not shared between profiles, by design. Needs the Xcode command line tools once, to compile the launcher.
@@ -66,14 +66,14 @@
 
 ### Operations
 
-- **LaunchAgent for run at login,** from a real signed app bundle, so notification banners actually present.
+- **LaunchAgent for run at login,** from a real ad-hoc signed app bundle, so notification banners actually present.
 - **Local click log** (mode 0600), so behaviour gates are measured against real usage.
 - **Gitignored labels and commands.** Account names, the badge command and the Codex launcher live in `local_settings.py`; committed code ships generic names and names no tool.
-- **Unit tests** for formatting, contract and parsing functions, the engine calls and the switch click against a fake cswap 1.2.0, the active slot row of the menu, the Desktop slot helpers and the bundle builder (`tests/`, 83 cases).
+- **Unit tests** for formatting, contract and parsing functions, the engine calls and the switch click against a fake cswap 1.2.0, the active slot row of the menu, the Desktop slot helpers and the bundle builder (`tests/`, 83 cases). One of them is a marked expected failure that records a known gap: the blocked dry-run row does not show yet.
 
 ## Stack
 
-- App: Python, [rumps](https://github.com/jaredks/rumps) menu bar app, run from a minimal signed `.app` bundle
+- App: Python 3.14 (uv-managed), [rumps](https://github.com/jaredks/rumps) and pyobjc UserNotifications, run from a minimal ad-hoc signed `.app` bundle (not notarized)
 - Credential engine: [claude-swap (cswap)](https://github.com/realiti4/claude-swap), installed via `uv tool install claude-swap`, validated version pinned in `switchdeck.py`
 - Desktop slot launchers: a 40-line Swift program compiled at install time
 - Codex usage (opt-in): ccusage
@@ -81,7 +81,7 @@
 
 ## Install
 
-Requires: macOS, `uv`. For the optional Desktop app slots, the Xcode command line tools.
+Requires: macOS, `uv`, and a uv-managed Python 3.14 (`uv python install 3.14`); the installer stops if uv finds no Python 3.14. For the optional Desktop app slots, the Xcode command line tools.
 
 ```bash
 git clone https://github.com/ShashankKarpal/switchdeck.git
@@ -89,9 +89,9 @@ cd switchdeck
 scripts/install.sh
 ```
 
-That installs the engine, builds the package venv at `~/.switchdeck-venv` against a uv-managed Python, builds `~/Applications/SwitchDeck.app` (a minimal signed bundle whose executable is a copy of that same static CPython, with the brand icon), renders the LaunchAgent with your real paths, boots it, and fails loudly if the app did not come up. Re-run it any time to repair an install; add `--rebuild` to recreate the venv from scratch. On first run macOS asks to allow SwitchDeck notifications; the answer is recorded in the click log.
+That installs the engine (the latest claude-swap release, and only if `cswap` is not already installed; a newer release than the validated one shows the warning row above), builds the package venv at `~/.switchdeck-venv` against a uv-managed Python, builds `~/Applications/SwitchDeck.app` (a minimal ad-hoc signed bundle whose executable is a copy of that same static CPython, with the brand icon), renders the LaunchAgent with your real paths, boots it, and fails loudly if the app did not come up. Re-run it any time to repair an install; add `--rebuild` to recreate the venv from scratch. On first run macOS asks to allow SwitchDeck notifications; the answer is recorded in the click log.
 
-Then edit `local_settings.py` (created for you on first run) to set your account labels.
+Then edit `local_settings.py` (install.sh copies it from `local_settings.example.py` if it is missing) to set your account labels.
 
 Optional, for a second Claude Desktop per account:
 
@@ -101,13 +101,13 @@ scripts/desktop_slots.py status    # what is installed, what is running
 scripts/desktop_slots.py remove    # deletes the launchers it made; profiles stay
 ```
 
-Why a bundle: macOS only registers notification identities for real, LaunchServices-registered app bundles. An unbundled interpreter can call the notification APIs successfully while the system files every banner into Notification Center without presenting one, which is exactly what happened here for a year. The bundle also gives the process a real name in the menu bar layout tools instead of `python3`.
+Why a bundle: macOS only registers notification identities for real, LaunchServices-registered app bundles. An unbundled interpreter can call the notification APIs successfully while the system files every banner into Notification Center without presenting one, which is exactly what happened here for the app's first seven weeks (2026-07-07 to 2026-08-24). The bundle also gives the process a real name in the menu bar layout tools instead of `python3`.
 
 Why a script rather than a copied plist: the venv is outside the repo and depends on an interpreter that a package manager can remove underneath it. When that happened here, launchd failed to spawn with exit code 78 and, because a menu bar app has no window to miss, nothing announced it. The script rebuilds every piece a hand install gets wrong, and proves the result is running before it reports success.
 
 ## Configuration
 
-Copy `local_settings.example.py` to `local_settings.py` and fill it in. `local_settings.py` is gitignored and never committed.
+`scripts/install.sh` creates `local_settings.py` from `local_settings.example.py`; fill it in. It is gitignored and never committed.
 
 ```python
 SLOT_LABELS = {1: "primary", 2: "secondary"}   # menu row names
@@ -127,7 +127,7 @@ Real account labels stay in the local copy only. Nothing in this repository iden
 
 ## Usage
 
-Click the menu bar item. Each account row shows usage, reset time and pace, and switches on click. Below the rows: the active organization, the live CLI session line, and one "Open Desktop" row per installed launcher. Refresh re-reads everything; with the opt-in Codex row enabled it refreshes Codex too.
+Click the menu bar item. Each account row shows usage, reset time and pace. Click another account's row to switch to it; the active row, with the check mark, does nothing when clicked. Below the rows: the active organization, the live CLI session line, and one "Open Desktop" row per installed launcher. Refresh re-reads everything; with the opt-in Codex row enabled it refreshes Codex too.
 
 ## Project structure
 
@@ -135,12 +135,12 @@ Click the menu bar item. Each account row shows usage, reset time and pace, and 
 switchdeck.py                   the rumps menu bar app
 desktop_slots.py                Desktop app slot shims: plist, marker, running detection
 scripts/install.sh              install or repair, idempotent (bundle, LaunchAgent, venv)
-scripts/make_bundle.sh          the minimal signed .app builder, shared with the other menu bar apps on this Mac
+scripts/make_bundle.sh          the minimal ad-hoc signed .app builder, shared with the other menu bar apps on this Mac
 scripts/desktop_slots.py        build, status, remove the Desktop app slot launchers
 scripts/selftest_notify.py      notification delivery self-test
 tests/                          unit tests (run: ~/.switchdeck-venv/bin/python -m unittest discover -s tests)
 local_settings.example.py       label, badge and path placeholders
-docs/                           the 2026-08-17 red-team audit that set the current plan, and the screenshots
+docs/                           the 2026-08-17 red-team audit (its top five shipped in v1.7 to v1.9.1), and the screenshots
 com.shashank.switchdeck.plist   LaunchAgent template for run at login
 design/                         brand assets, tokens, BRAND.md
 ROADMAP.md                      behavior gates per version (historical)
@@ -162,7 +162,7 @@ Own the UI, wrap the engine. The dangerous part, swapping live OAuth credentials
 
 ## Roadmap
 
-Every version must prove one human behavior changed, not that a feature shipped. Full gates in [ROADMAP.md](ROADMAP.md); the decided plan since 2026-08-17 is [docs/redteam-audit-2026-08-17.md](docs/redteam-audit-2026-08-17.md), and every decision since is in [CLAUDE.md](CLAUDE.md).
+Every version must prove one human behavior changed, not that a feature shipped. Full gates, now history, in [ROADMAP.md](ROADMAP.md). The top five of the 2026-08-17 red-team plan ([docs/redteam-audit-2026-08-17.md](docs/redteam-audit-2026-08-17.md)) shipped in v1.7 to v1.9.1, and v2.0 shipped the next set. Every decision since is in [CLAUDE.md](CLAUDE.md).
 
 | Version | What it proved or shipped | Status |
 |---|---|---|
@@ -170,7 +170,9 @@ Every version must prove one human behavior changed, not that a feature shipped.
 | v1.5 | Menu bar switcher and Codex usage row | Shipped |
 | v1.7 to v1.9.1 | Engine contract, dry-run narration, real notifications from a signed bundle, resume card | Shipped |
 | v2.0 | Worker-thread refresh, reset time and pace per window, busy or idle sessions, title headroom, Desktop app slots, pending badge, unit tests | Shipped |
-| v3.0 | Swift MenuBarExtra rewrite (the long horizon; Python is interim by decision) | Planned |
+| v2.0.x | On main since v2.0, untagged: shared bundle builder (2026-09-14); engine revalidated on claude-swap 0.29.0 (2026-11-01) and 1.2.0 (2026-11-30); NaN, Infinity and bool usage values skipped; the active account row reads in normal text; agent log in ~/Library/Logs; 83 tests | Shipped to main, no release |
+| v2.1 | Small fix round: a slot the engine marks as refusing requests reads as refused, not as a safe target; the blocked dry-run row shows; engine error messages reach the row and the banner; the app notices an engine upgrade without a restart; revalidate on the next claude-swap release | Parked |
+| v3.0 | Swift MenuBarExtra rewrite (the long horizon; Python is interim by decision) | Parked |
 
 One gate exception has been taken and is logged with its reason in [CLAUDE.md](CLAUDE.md).
 
