@@ -8,7 +8,8 @@ No engine, no network, no menu bar: everything here feeds hand-built
 payloads shaped like cswap's --json output (schemaVersion 1, 0.25.0,
 0.26.0, 0.29.0 and 1.2.0 fields) into the formatting and contract
 functions. Cswap120Fixture runs the app's own engine calls against
-FakeCswap120, a stand-in for _run that prints what cswap 1.2.0 prints.
+FakeCswap120, a stand-in for _run that prints what cswap 1.2.0 prints;
+Cswap160Fixture does the same for 1.6.0.
 """
 import copy
 import json
@@ -752,13 +753,13 @@ class FakeCswap120(object):
         return switch_payload_1_2_0(to_number, from_number=active)
 
 
-class Cswap120Fixture(unittest.TestCase):
-    """cswap 1.2.0 through the app's own engine calls (2026-11-28, upgrade
-    prep). FakeCswap120 replaces _run, so cswap_list, engine_version,
-    cswap_auto_dryrun and the switch click parse what 1.2.0 prints; the real
-    engine is never started. The pin moved to 1.2.0 after the live menu
-    round trip. Local settings, the active org, sessions, the click log and
-    banners are stubbed, so nothing on this Mac is read or written."""
+class _CswapFixture(unittest.TestCase):
+    """Shared setup for the engine fixtures below; holds no test itself.
+    FAKE replaces _run, so the real engine is never started. Local settings,
+    the active org, sessions, the click log and banners are stubbed, so
+    nothing on this Mac is read or written."""
+
+    FAKE = None  # the fake engine class, set by each fixture
 
     class _Item:
         def __init__(self, title, callback=None):
@@ -767,7 +768,7 @@ class Cswap120Fixture(unittest.TestCase):
     def setUp(self):
         stubs = {
             # never the real engine, even if _run were not replaced
-            "CSWAP_BIN": "/nonexistent/cswap-1.2.0-fake",
+            "CSWAP_BIN": "/nonexistent/cswap-fake",
             # local_settings.py may set these; pin the repo defaults
             "SLOT_LABELS": {1: "primary", 2: "secondary"},
             "SHORT_LABELS": {1: "1", 2: "2"},
@@ -780,13 +781,22 @@ class Cswap120Fixture(unittest.TestCase):
             "last_project": lambda: None,
             "log_click": mock.Mock(),
             "_notify": mock.Mock(),
-            "_run": FakeCswap120(),
+            "_run": self.FAKE(),
         }
         for name, value in stubs.items():
             patcher = mock.patch.object(sd, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.fake, self.notify, self.log_click = sd._run, sd._notify, sd.log_click
+
+
+class Cswap120Fixture(_CswapFixture):
+    """cswap 1.2.0 through the app's own engine calls (2026-11-28, upgrade
+    prep): cswap_list, engine_version, cswap_auto_dryrun and the switch click
+    parse what FakeCswap120 prints. The pin moved to 1.2.0 after the live
+    menu round trip."""
+
+    FAKE = FakeCswap120
 
     def test_list_parses_with_plan_ignored_and_a_null_window_without_figure(self):
         data = sd.cswap_list()
@@ -944,6 +954,101 @@ class Cswap120Fixture(unittest.TestCase):
         # from the engine's own event, not the event-less exit-3 path
         self.assertIn("blocked rc=3 no-viable-target", out.log_line or "")
         self.assertTrue((out.menu_row or "").startswith("auto dry-run blocked"))
+
+
+# cswap 1.6.0 fake (2026-12-15). Read in the 1.6.0 wheel, compared with
+# 1.2.0's: schemaVersion stays 1, and `list --json` gains one optional row
+# field, "usableAt", on an account at its limit: the resetsAt of the last full
+# window to reset (json_output.py). `auto` gains the no-switch reasons
+# active-usage-stale, active-usage-refreshed and no-verified-target (exit 2)
+# and the switch trigger active-stale, for an active account whose usage
+# refresh is refused with a 429 (autoswitch.py). The command line this app
+# uses and the switch payload are as in 1.2.0.
+def _list_1_6_0():
+    data = copy.deepcopy(LIST_1_2_0)
+    full = data["accounts"][0]
+    full["usage"]["fiveHour"]["pct"] = 100.0
+    full["usableAt"] = full["usage"]["fiveHour"]["resetsAt"]
+    return data
+
+
+LIST_1_6_0 = _list_1_6_0()
+
+
+def _blind_tick_1_6_0(*last):
+    """A tick whose active slot 2 reads 63%, below the line, 22 minutes old."""
+    return [dict(EVENT_HEAD, event="poll", active=dict(SLOT2_REF),
+                 headroomPct={"1": 69.0, "2": 37.0}, threshold=90.0,
+                 windowsPct={"1": {"5h": 12.0, "7d": 31.0}, "2": {"7d": 63.0}}),
+            dict(EVENT_HEAD, **dict(last))]
+
+
+class FakeCswap160(FakeCswap120):
+    """The same four commands, as cswap 1.6.0 answers them."""
+
+    def __init__(self):
+        super().__init__()
+        self.version = "1.6.0"
+        self.list_payload = LIST_1_6_0
+
+
+class Cswap160Fixture(_CswapFixture):
+    """cswap 1.6.0 through the app's own engine calls (2026-12-15, upgrade
+    prep). The pin stays at 1.2.0 until a round trip through the menu on
+    1.6.0; the engine row test below moves with it."""
+
+    FAKE = FakeCswap160
+
+    def test_usable_at_on_a_slot_at_its_limit_changes_no_row_or_title(self):
+        data = sd.cswap_list()
+        self.assertEqual(data["accounts"][0]["usableAt"], "2026-11-28T09:00:00+00:00")
+        self.assertEqual(data["schemaVersion"], sd.VALIDATED_SCHEMA_VERSION)
+        rows = [sd.usage_line(acc) for acc in data["accounts"]]
+        self.assertEqual(rows, ["5h 100% (resets 13:00) - 7d 31% - on pace",
+                                "7d 23% (resets Dec 3 09:00) - on pace"])
+        self.assertEqual(sd.title_text(data), u"⇄ 2 23%")
+        # the same with the full slot as the active one
+        data["activeAccountNumber"] = 1
+        for acc in data["accounts"]:
+            acc["active"] = acc["number"] == 1
+        self.assertEqual(sd.title_text(data), u"⇄ 1 100%")
+        del data["accounts"][0]["usableAt"]
+        self.assertEqual([sd.usage_line(acc) for acc in data["accounts"]], rows)
+        self.assertEqual(sd.title_text(data), u"⇄ 1 100%")
+
+    def test_engine_row_reads_1_6_0_unvalidated_while_the_pin_is_1_2_0(self):
+        # Tripwire: moves with the pin, after the live menu round trip.
+        self.assertEqual(sd.VALIDATED_ENGINE, "1.2.0")
+        snap = sd.collect_snapshot()
+        self.assertEqual(self.fake.calls, [
+            [sd.CSWAP_BIN, "list", "--json"],
+            [sd.CSWAP_BIN, "--version"],
+            [sd.CSWAP_BIN, "auto", "--once", "--dry-run", "--json"]])
+        self.assertEqual(snap["warn"], "engine 1.6.0 unvalidated (validated: 1.2.0)")
+
+    def test_auto_dry_run_1_6_0_new_reasons_stay_quiet_and_new_trigger_narrates(self):
+        for reason in ("active-usage-stale", "active-usage-refreshed",
+                       "no-verified-target"):
+            with self.subTest(reason=reason):
+                self.fake.auto = (2, _blind_tick_1_6_0(
+                    ("event", "no-switch"), ("reason", reason),
+                    ("detail", "7d 63% read 22m ago, usage refresh rate-limited")))
+                rc, events = sd.cswap_auto_dryrun()
+                self.assertEqual((rc, events[-1]["reason"]), (2, reason))
+                out = sd.narration_outcome(rc, events, None)
+                self.assertEqual((out.log_line, out.notify_message, out.key, out.menu_row),
+                                 (None, None, None, None))
+        # the move away from the unreadable slot: below its line, so the
+        # driving window is simply its highest one
+        self.fake.auto = (0, _blind_tick_1_6_0(
+            ("event", "switch"), ("trigger", "active-stale"), ("from", SLOT2_REF),
+            ("to", SLOT1_REF), ("warnings", []), ("dryRun", True)))
+        out = sd.narration_outcome(*sd.cswap_auto_dryrun(), None)
+        self.assertEqual(out.key, (2, 1, "7d"))
+        self.assertEqual(out.log_line, "auto-dryrun would-switch 2->1 7d at 63%")
+        self.assertEqual(out.notify_message,
+                         "Would switch slot 2 to slot 1, 7d at 63%. No switch performed.")
+        self.assertIsNone(out.menu_row)
 
 
 if __name__ == "__main__":
