@@ -133,7 +133,10 @@ BADGE_SCHEMA_VERSION = 1
 # for the 1.2.0 pin): schemaVersion still 1; 1.2.0 adds the optional row
 # field plan (not read here) and windows with "pct": null, skipped like a
 # missing window (_usable_pct).
-VALIDATED_ENGINE = "1.2.0"
+# 1.6.0 revalidated by a round trip through the menu (decision log entry for
+# the 1.6.0 pin): schemaVersion still 1; 1.6.0 adds the optional row field
+# usableAt, not read here.
+VALIDATED_ENGINE = "1.6.0"
 VALIDATED_SCHEMA_VERSION = 1
 # A served usage number older than this gets an age marker on the row, so
 # a stalled engine poll is visible instead of looking current.

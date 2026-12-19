@@ -44,7 +44,7 @@
 - **Every window the engine reports,** in a fixed order: 5h, 7d, per-model weekly windows under their own name, spend limit when present. Rows never reorder between refreshes.
 - **Reset time and pace, from the engine.** The tightest window shows the engine's reset clock inline ("Fable 45% (resets Sep 7 17:30)") and a pace chip summarizes the engine's weekly verdicts. Nothing is recomputed here.
 - **Honest freshness.** A staleness marker when the engine serves a cached last-good value, and an age marker when the served number is more than five minutes old, so a stalled poll cannot pass for a current reading.
-- **Engine contract.** Validated against claude-swap 1.2.0, JSON schemaVersion 1 (VALIDATED_ENGINE in `switchdeck.py`). Any other engine version shows one row, `engine <version> unvalidated (validated: 1.2.0)`, instead of failing silently. The app reads the engine version once at start, so restart it after an engine upgrade.
+- **Engine contract.** Validated against claude-swap 1.6.0, JSON schemaVersion 1 (VALIDATED_ENGINE in `switchdeck.py`). Any other engine version shows one row, `engine <version> unvalidated (validated: 1.6.0)`, instead of failing silently. The app reads the engine version once at start, so restart it after an engine upgrade.
 - **Never blocks the menu.** Engine calls run on a background worker; the menu is rendered from the last finished snapshot, so an offline engine cannot freeze the menu bar.
 
 ### Desktop app slots (optional)
@@ -170,7 +170,7 @@ Every version must prove one human behavior changed, not that a feature shipped.
 | v1.5 | Menu bar switcher and Codex usage row | Shipped |
 | v1.7 to v1.9.1 | Engine contract, dry-run narration, real notifications from a signed bundle, resume card | Shipped |
 | v2.0 | Worker-thread refresh, reset time and pace per window, busy or idle sessions, title headroom, Desktop app slots, pending badge, unit tests | Shipped |
-| v2.0.x | On main since v2.0, untagged: shared bundle builder (2026-09-14); engine revalidated on claude-swap 0.29.0 (2026-11-01) and 1.2.0 (2026-11-30); NaN, Infinity and bool usage values skipped; the active account row reads in normal text; agent log in ~/Library/Logs; the installer asks uv for a uv-managed Python 3.14; 90 tests | Shipped to main, no release |
+| v2.0.x | On main since v2.0, untagged: shared bundle builder (2026-09-14); engine revalidated on claude-swap 0.29.0 (2026-11-01), 1.2.0 (2026-11-30) and 1.6.0 (2026-12-19); NaN, Infinity and bool usage values skipped; the active account row reads in normal text; agent log in ~/Library/Logs; the installer asks uv for a uv-managed Python 3.14; 90 tests | Shipped to main, no release |
 | v2.1 | Small fix round: a slot the engine marks as refusing requests reads as refused, not as a safe target; the blocked dry-run row shows; engine error messages reach the row and the banner; the app notices an engine upgrade without a restart; revalidate on the next claude-swap release | Parked |
 | v3.0 | Swift MenuBarExtra rewrite (the long horizon; Python is interim by decision) | Parked |
 

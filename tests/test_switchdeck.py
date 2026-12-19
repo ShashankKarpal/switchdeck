@@ -57,20 +57,22 @@ class EngineContract(unittest.TestCase):
         with mock.patch.object(sd, "_run", return_value=(1, "", "no engine")):
             self.assertIsNone(sd.engine_warning(None))
 
-    def test_1_2_0_payload_is_validated_and_renders_as_before(self):
+    def test_1_6_0_payload_is_validated_and_renders_as_before(self):
         # The pin tripwire: this literal moves with VALIDATED_ENGINE, after
-        # the round trip (0.29.0 on 2026-11-01, 1.2.0 in the decision log).
+        # the round trip (0.29.0 on 2026-11-01, 1.2.0 and 1.6.0 in the
+        # decision log).
         # 0.27 to 0.29 add optional row fields (loginExpiresAt, threshold,
         # usageError, usageRetryAt) and 1.2.0 the row field plan, all in the
         # rich rows below; schemaVersion stays 1 and the row reads exactly
         # as the base shape does. 1.2.0's null-pct windows are covered in
         # Cswap120Fixture; usage.rejected is not read yet (decision log
         # 2026-11-30).
-        sd._ENGINE_VERSION = "1.2.0"
+        sd._ENGINE_VERSION = "1.6.0"
         payload = {"schemaVersion": 1, "activeAccountNumber": 1, "accounts": []}
         self.assertIsNone(sd.engine_warning(payload))
         base = {"usage": {"fiveHour": {"pct": 44.0}}, "usageAgeSeconds": 12}
         rich = dict(base, loginExpiresAt="2027-01-01T00:00:00Z", threshold=85,
+                    usableAt="2026-11-28T09:00:00+00:00",
                     plan=copy.deepcopy(LIST_1_2_0["accounts"][0]["plan"]))
         self.assertEqual(sd.usage_line(rich), sd.usage_line(base))
         stale = {"usage": None, "usageStatus": "unavailable",
@@ -826,9 +828,8 @@ class Cswap120Fixture(_CswapFixture):
                          ["usage n/a", "usage n/a"])
         self.assertEqual(sd.title_text(data), u"⇄ 2")
 
-    def test_engine_row_is_gone_once_the_pin_is_1_2_0(self):
-        # Tripwire: moved with the pin, after the live menu round trip.
-        self.assertEqual(sd.VALIDATED_ENGINE, "1.2.0")
+    def test_no_engine_row_when_the_engine_matches_the_pin(self):
+        self.fake.version = sd.VALIDATED_ENGINE
         snap = sd.collect_snapshot()
         self.assertEqual(self.fake.calls, [
             [sd.CSWAP_BIN, "list", "--json"],
@@ -994,8 +995,7 @@ class FakeCswap160(FakeCswap120):
 
 class Cswap160Fixture(_CswapFixture):
     """cswap 1.6.0 through the app's own engine calls (2026-12-15, upgrade
-    prep). The pin stays at 1.2.0 until a round trip through the menu on
-    1.6.0; the engine row test below moves with it."""
+    prep). The pin moved to 1.6.0 after the live menu round trip."""
 
     FAKE = FakeCswap160
 
@@ -1016,15 +1016,15 @@ class Cswap160Fixture(_CswapFixture):
         self.assertEqual([sd.usage_line(acc) for acc in data["accounts"]], rows)
         self.assertEqual(sd.title_text(data), u"⇄ 1 100%")
 
-    def test_engine_row_reads_1_6_0_unvalidated_while_the_pin_is_1_2_0(self):
-        # Tripwire: moves with the pin, after the live menu round trip.
-        self.assertEqual(sd.VALIDATED_ENGINE, "1.2.0")
+    def test_engine_row_is_gone_once_the_pin_is_1_6_0(self):
+        # Tripwire: moved with the pin, after the live menu round trip.
+        self.assertEqual(sd.VALIDATED_ENGINE, "1.6.0")
         snap = sd.collect_snapshot()
         self.assertEqual(self.fake.calls, [
             [sd.CSWAP_BIN, "list", "--json"],
             [sd.CSWAP_BIN, "--version"],
             [sd.CSWAP_BIN, "auto", "--once", "--dry-run", "--json"]])
-        self.assertEqual(snap["warn"], "engine 1.6.0 unvalidated (validated: 1.2.0)")
+        self.assertIsNone(snap["warn"])
 
     def test_auto_dry_run_1_6_0_new_reasons_stay_quiet_and_new_trigger_narrates(self):
         for reason in ("active-usage-stale", "active-usage-refreshed",
